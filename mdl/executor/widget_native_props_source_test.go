@@ -581,6 +581,7 @@ var describeCaseKinds = map[string][]string{
 	"Forms$DatePicker":            {"datepicker"},
 	"Forms$RadioButtons":          {"radiobuttons"},
 	"Forms$CheckBox":              {"checkbox"},
+	"Forms$DropDown":              {"dropdown"},
 	"Forms$NavigationList":        {"navigationlist", "navigationlist item"},
 	"Forms$Label":                 {"label"},
 	"Forms$StaticImageViewer":     {"staticimage"},

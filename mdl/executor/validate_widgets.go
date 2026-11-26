@@ -384,6 +384,7 @@ func validateWidgetTreeIn(widgets []*ast.WidgetV3, registry *WidgetRegistry, loc
 			// tab page cannot store (CaptionParams, Class, Style) passes it.
 			out = append(out, validateTabPageProps(w, locationPrefix)...)
 			out = append(out, validateTabPageBadge(w, locationPrefix)...)
+			out = append(out, validateTabContainerBehavior(w, locationPrefix)...)
 			// #928: `editable:` on a widget Mendix gives no editability — same
 			// "silently dropped on write" family, but the flat property
 			// allow-list cannot see it because it is type-agnostic.
@@ -1366,6 +1367,11 @@ func validateStaticWidgetUnknownPropsIn(w *ast.WidgetV3, locationPrefix string, 
 		// A tab page's Badge / BadgeParams, per type for the same reason
 		// (mendixlabs/mxcli#1644).
 		if isTabPageBadgeProp(w.Type, key) {
+			continue
+		}
+		// A tab container's DefaultTab / ActiveTabAttribute / OnActiveTabChange,
+		// per type for the same reason (native-pwa-migrator task 0130).
+		if isTabContainerBehaviorProp(w.Type, key) {
 			continue
 		}
 		candidates := staticWidgetKnownPropList

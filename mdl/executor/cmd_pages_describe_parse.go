@@ -228,6 +228,7 @@ func parseRawWidget(ctx *ExecContext, w map[string]any, parentEntityContext ...s
 			widget.DesignProperties = extractDesignProperties(appearance)
 		}
 		extractConditionalSettings(ctx, &widget, w)
+		var tabIDs, tabNames []string
 		for _, tp := range getBsonArrayElements(w["TabPages"]) {
 			tpMap, ok := tp.(map[string]any)
 			if !ok {
@@ -255,7 +256,10 @@ func parseRawWidget(ctx *ExecContext, w map[string]any, parentEntityContext ...s
 				}
 			}
 			widget.Children = append(widget.Children, tabPage)
+			tabIDs = append(tabIDs, extractBinaryID(tpMap["$ID"]))
+			tabNames = append(tabNames, tabPage.Name)
 		}
+		readTabContainerBehavior(ctx, w, &widget, tabIDs, tabNames)
 		return []rawWidget{widget}
 	}
 

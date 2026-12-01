@@ -427,7 +427,8 @@ func outputWidgetMDLV3(ctx *ExecContext, w rawWidget, indent int) {
 
 	case "Forms$TabControl", "Pages$TabControl":
 		header := fmt.Sprintf("tabcontainer %s", mdlIdent(w.Name))
-		props := appendAppearanceProps(ctx, nil, w)
+		props := describeTabContainerBehavior(nil, w)
+		props = appendAppearanceProps(ctx, props, w)
 		if len(w.Children) > 0 {
 			formatWidgetProps(ctx.Output, prefix, header, props, " {\n")
 			for _, child := range w.Children {
@@ -808,6 +809,50 @@ func outputWidgetMDLV3(ctx *ExecContext, w rawWidget, indent int) {
 		props = appendFocusEventProps(props, w)
 		props = appendAppearanceProps(ctx, props, w)
 		formatWidgetProps(ctx.Output, prefix, header, props, "\n")
+
+	case "Forms$DropDown", "Pages$DropDown":
+		header := fmt.Sprintf("dropdown %s", mdlIdent(w.Name))
+		props := []string{}
+		if w.Caption != "" {
+			props = append(props, fmt.Sprintf("Label: %s", mdlQuote(ctx, w.Caption)))
+		}
+		if w.Content != "" {
+			props = append(props, fmt.Sprintf("Attribute: %s", w.Content))
+		}
+		if w.OnChange != "" {
+			props = append(props, actionProp("OnChange", w.OnChange))
+		}
+		props = appendFocusEventProps(props, w)
+		props = appendAppearanceProps(ctx, props, w)
+		formatWidgetProps(ctx.Output, prefix, header, props, "\n")
+
+	case "Forms$ReferenceSelector", "Pages$ReferenceSelector":
+		// MDL cannot author a reference selector (MDL-WIDGET38), so it is a
+		// comment - but one that lists what it is bound to, not one hiding it.
+		describeDroppedWidget(ctx, w)
+		fmt.Fprintf(ctx.Output, "%s-- %s", prefix, w.Type)
+		if w.Name != "" {
+			fmt.Fprintf(ctx.Output, " (%s)", w.Name)
+		}
+		fmt.Fprint(ctx.Output, "  -- NOT re-executable: mxcli cannot author this widget, so re-running this script would drop it\n")
+		if w.Caption != "" {
+			fmt.Fprintf(ctx.Output, "%s--   Label: %s\n", prefix, mdlQuote(ctx, w.Caption))
+		}
+		if w.SelectorAssociation != "" {
+			fmt.Fprintf(ctx.Output, "%s--   Association: %s\n", prefix, w.SelectorAssociation)
+		}
+		if w.SelectorDisplayAttr != "" {
+			fmt.Fprintf(ctx.Output, "%s--   Attribute: %s\n", prefix, w.SelectorDisplayAttr)
+		}
+		if w.SelectorXPath != "" {
+			fmt.Fprintf(ctx.Output, "%s--   Selectable objects (XPath): %s\n", prefix, w.SelectorXPath)
+		}
+		if w.SelectorMicroflow != "" {
+			fmt.Fprintf(ctx.Output, "%s--   Selectable objects (microflow): %s\n", prefix, w.SelectorMicroflow)
+		}
+		if w.OnChange != "" {
+			fmt.Fprintf(ctx.Output, "%s--   OnChange: %s\n", prefix, w.OnChange)
+		}
 
 	case "CustomWidgets$CustomWidget":
 		widgetType := w.RenderMode // We stored widget type in RenderMode
@@ -1534,26 +1579,65 @@ func extractButtonIcon(w map[string]any) (name, iconType string, code int) {
 // merely parses. The bare form stays the collection icon, so existing output
 // still means what it did.
 func widgetIconMDL(ctx *ExecContext, w rawWidget) string {
-	switch types.MenuIconKindOf(w.IconType) {
+	if v := iconValueMDL(ctx, w.Icon, w.IconType, w.IconCode); v != "" {
+		return "Icon: " + v
+	}
+	return ""
+}
+
+// iconValueMDL renders an icon element as the value an icon property takes —
+// `glyph 57377`, `image 'Mod.Images.x'` or `'Mod.Collection.x'` — or "" when
+// there is nothing CREATE PAGE can reproduce.
+func iconValueMDL(ctx *ExecContext, name, iconType string, code int) string {
+	switch types.MenuIconKindOf(iconType) {
 	case types.MenuIconGlyph:
 		// The code is the whole identity of a glyph. Without it there is nothing
 		// to emit that would rebuild the same icon, so fall through to the note.
-		if w.IconCode == 0 {
+		if code == 0 {
 			return ""
 		}
-		return fmt.Sprintf("Icon: glyph %d", w.IconCode)
+		return fmt.Sprintf("glyph %d", code)
 	case types.MenuIconImage:
-		if w.Icon == "" {
+		if name == "" {
 			return ""
 		}
-		return fmt.Sprintf("Icon: image %s", mdlQuote(ctx, w.Icon))
+		return fmt.Sprintf("image %s", mdlQuote(ctx, name))
 	case types.MenuIconCollection:
-		if w.Icon == "" {
+		if name == "" {
 			return ""
 		}
-		return fmt.Sprintf("Icon: %s", mdlQuote(ctx, w.Icon))
+		return mdlQuote(ctx, name)
 	}
 	return ""
+}
+
+// pluggableImageProp is an image-typed pluggable property's stored
+// image-collection entry, as the `key: image 'Mod.Images.x'` exec writes it
+// back with; ok is false when none is stored (unset, or bound to an object).
+// The kind word is printed because a key named `icon` is otherwise read as an
+// icon-collection reference.
+func pluggableImageProp(ctx *ExecContext, key string, value map[string]any) (rawExplicitProp, bool) {
+	img, _ := value["Image"].(string)
+	if img == "" {
+		// Bound to the object in context: an EntityRef, no collection entry
+		// (#1476). Spelled the way exec writes it back.
+		if ref, ok := value["EntityRef"].(map[string]any); ok && ref != nil {
+			return rawExplicitProp{Key: key, Value: imageObjectVariable, IsRef: true, ValueType: "Image"}, true
+		}
+		return rawExplicitProp{}, false
+	}
+	return rawExplicitProp{Key: key, Value: "image " + mdlQuote(ctx, img), IsRef: true, ValueType: "Image"}, true
+}
+
+// pluggableIconProp is an icon-typed pluggable property's stored Icon element,
+// as the `key: value` exec writes it back with; ok is false when none is stored.
+func pluggableIconProp(ctx *ExecContext, key string, value map[string]any) (rawExplicitProp, bool) {
+	name, iconType, code := extractButtonIcon(value)
+	v := iconValueMDL(ctx, name, iconType, code)
+	if v == "" {
+		return rawExplicitProp{}, false
+	}
+	return rawExplicitProp{Key: key, Value: v, IsRef: true, ValueType: "Icon"}, true
 }
 
 // widgetIconNote flags an icon DESCRIBE still cannot round-trip, so re-running
